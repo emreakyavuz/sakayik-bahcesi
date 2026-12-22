@@ -1285,9 +1285,6 @@ document.getElementById("saveRoomBtn").onclick = () => {
   document.getElementById("roomModal").classList.remove("open");
 
   loadLocal();
-  setTimeout(() => {
-  alert("firstWateredAt: " + state.firstWateredAt);
-}, 1500);
   renderGarden();
   renderLogs();
   pollFlowerFirebase();
