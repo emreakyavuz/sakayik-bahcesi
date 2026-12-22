@@ -163,7 +163,6 @@
       transform: scale(0.97);
     }
 
-    /* Canlı Bildirim & 90 Gün Widget Şeridi */
     .status-banner {
       display: flex;
       align-items: center;
@@ -621,7 +620,6 @@
       </div>
     </div>
 
-    <!-- Canlı Sulama Durumu & 90 Gün Sayacı -->
     <div class="status-banner warning" id="statusBanner">
       <span id="statusMessage">🥀 Bugün beni sulamadınız!</span>
       <span class="day-counter-pill" id="dayCounterBadge">0 / 90 Gün</span>
@@ -666,7 +664,6 @@
     </div>
   </div>
 
-  <!-- Kişi Seçimi ve Oda -->
   <div class="modal-backdrop open" id="roomModal">
     <div class="modal-card">
       <div class="modal-top">
@@ -690,6 +687,7 @@
 
 <script>
 const FIREBASE_URL = "https://yildizz-5cf4f-default-rtdb.firebaseio.com";
+const FIREBASE_API_KEY = "AIzaSyAHz_Y3JMsnnbGb0jdGS_jPBiSHVnlCKJ8";
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const FULL_BLOOM_DAYS = 90;
 const WATER_BONUS_DAYS = 0.5;
@@ -708,6 +706,37 @@ bgAudio.volume = 0.45;
 let musicMuted = false;
 let currentTrackUser = "";
 
+let cachedIdToken = null;
+let tokenExpiresAt = 0;
+
+async function getAnonIdToken() {
+  const now = Date.now();
+  if (cachedIdToken && now < tokenExpiresAt - 60000) {
+    return cachedIdToken;
+  }
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ returnSecureToken: true })
+    }
+  );
+  const data = await res.json();
+  if (!res.ok || !data.idToken) {
+    throw new Error("Anonim auth başarısız");
+  }
+  cachedIdToken = data.idToken;
+  tokenExpiresAt = now + (Number(data.expiresIn || 3600) * 1000);
+  return cachedIdToken;
+}
+
+async function dbUrl(path) {
+  const base = FIREBASE_URL.replace(/\/+$/, "");
+  const token = await getAnonIdToken();
+  return `${base}${path}.json?auth=${encodeURIComponent(token)}`;
+}
+
 const PEONY_STAGES = [
   { file: "1.PNG", title: "Sadece Toprak",      desc: "Toprak henüz uyanıyor. Suladıkça 90 günde çiçek açacak." },
   { file: "2.PNG", title: "İlk Filiz",          desc: "Topraktan ilk taze çiçek filizi başını uzattı." },
@@ -722,7 +751,7 @@ const state = {
   userName: "Aleyna",
   pendingName: "Aleyna",
   roomCode: "ÇİÇEK-2026",
-  firstWateredAt: null, // İlk sulama yapıldığı an 90 gün sayacı başlar
+  firstWateredAt: null,
   lastResetAt: 0,
   waterLogs: [],
   lastWateredAt: null
@@ -948,7 +977,6 @@ function saveLocal() {
 }
 
 function computeGrowthProgress() {
-  // İlk sulama yapılmadan gün sayacı 0'da kalır
   const elapsedDays = state.firstWateredAt
     ? Math.max(0, (Date.now() - state.firstWateredAt) / (24 * 60 * 60 * 1000))
     : 0;
@@ -1067,23 +1095,21 @@ function triggerWaterDropAnim() {
 }
 
 async function deleteExpiredFromFirebase(room, logId) {
-  if (!FIREBASE_URL) return;
-  const base = FIREBASE_URL.replace(/\/+$/, "");
+  if (!FIREBASE_URL || !FIREBASE_API_KEY) return;
   try {
-    await fetch(`${base}/rooms/${room}/flower/logs/${encodeURIComponent(logId)}.json`, {
+    await fetch(await dbUrl(`/rooms/${room}/flower/logs/${encodeURIComponent(logId)}`), {
       method: "DELETE"
     });
   } catch (e) {}
 }
 
 async function pushFlowerStateToFirebase(newLogItem = null) {
-  if (!FIREBASE_URL) return;
-  const base = FIREBASE_URL.replace(/\/+$/, "");
+  if (!FIREBASE_URL || !FIREBASE_API_KEY) return;
   const room = encodeURIComponent(state.roomCode);
   const statusInfo = getDailyWateringStatus();
 
   try {
-    await fetch(`${base}/rooms/${room}/flower/meta.json`, {
+    await fetch(await dbUrl(`/rooms/${room}/flower/meta`), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1101,7 +1127,7 @@ async function pushFlowerStateToFirebase(newLogItem = null) {
     });
 
     if (newLogItem) {
-      await fetch(`${base}/rooms/${room}/flower/logs/${encodeURIComponent(newLogItem.id)}.json`, {
+      await fetch(await dbUrl(`/rooms/${room}/flower/logs/${encodeURIComponent(newLogItem.id)}`), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(newLogItem)
@@ -1111,12 +1137,12 @@ async function pushFlowerStateToFirebase(newLogItem = null) {
 }
 
 async function pollFlowerFirebase() {
-  if (!FIREBASE_URL) return;
-  const base = FIREBASE_URL.replace(/\/+$/, "");
+  if (!FIREBASE_URL || !FIREBASE_API_KEY) return;
   const room = encodeURIComponent(state.roomCode);
 
   try {
-    const res = await fetch(`${base}/rooms/${room}/flower.json`);
+    const res = await fetch(await dbUrl(`/rooms/${room}/flower`));
+    if (!res.ok) return;
     const data = await res.json();
 
     if (!data) {
@@ -1193,7 +1219,6 @@ document.getElementById("waterBtn").onclick = async () => {
   }
 
   const now = Date.now();
-  // İlk sulama yapıldığı anda 90 gün sayacı başlar
   if (!state.firstWateredAt) {
     state.firstWateredAt = now;
   }
