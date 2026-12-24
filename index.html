@@ -1319,6 +1319,11 @@ renderGarden();
 renderLogs();
 pollFlowerFirebase();
 
+  state.pendingName = state.userName;
+syncNameButtonsUI();
+document.getElementById("roomInput").value = state.roomCode;
+document.getElementById("roomModal").classList.add("open");
+
 setInterval(() => {
   renderGarden();
   renderLogs();
