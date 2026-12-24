@@ -622,21 +622,21 @@
 
     <div class="status-banner warning" id="statusBanner">
       <span id="statusMessage">🥀 Bugün beni sulamadınız!</span>
-      <span class="day-counter-pill" id="dayCounterBadge">0 / 90 Gün</span>
+      <span class="day-counter-pill" id="dayCounterBadge">28 / 90 Gün</span>
     </div>
 
     <div class="garden-stage">
       <div class="stage-header">
-        <h1 class="stage-name" id="stageTitle">Sadece Toprak</h1>
-        <p class="stage-sub" id="stageDesc">İlk sulamayı yaptığınız an 90 günlük büyüme sayacı başlar.</p>
+        <h1 class="stage-name" id="stageTitle">Güçlenen Gövde</h1>
+        <p class="stage-sub" id="stageDesc">28. günden devam ediyor.</p>
         <div class="progress-wrap">
           <div class="progress-fill" id="growthBar"></div>
         </div>
-        <div class="progress-label" id="growthLabel">İlk sulama bekleniyor · Hedef 90 Gün</div>
+        <div class="progress-label" id="growthLabel">28. Gün / 90 Gün</div>
       </div>
 
       <div class="visual-wrap">
-        <img id="peonyImg" class="peony-img" src="https://raw.githubusercontent.com/emreakyavuz/sakayik-bahcesi/refs/heads/main/1.PNG" alt="Çiçek büyüme aşaması" />
+        <img id="peonyImg" class="peony-img" src="https://raw.githubusercontent.com/emreakyavuz/sakayik-bahcesi/refs/heads/main/4.PNG" alt="Çiçek büyüme aşaması" />
         <div class="drop-overlay" id="dropOverlay">💧</div>
       </div>
 
@@ -664,7 +664,7 @@
     </div>
   </div>
 
-  <div class="modal-backdrop open" id="roomModal">
+  <div class="modal-backdrop" id="roomModal">
     <div class="modal-card">
       <div class="modal-top">
         <h2>🌸 Aleynamın Çiçek Odası</h2>
@@ -688,8 +688,10 @@
 <script>
 const FIREBASE_URL = "https://flower-a9d77-default-rtdb.firebaseio.com";
 const FIREBASE_API_KEY = "AIzaSyAHz_Y3JMsnnbGb0jdGS_jPBiSHVnlCKJ8";
-const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const THREE_DAYS_MS = 3 * DAY_MS;
 const FULL_BLOOM_DAYS = 90;
+const START_AT_DAY = 28;
 const WATER_BONUS_DAYS = 0.5;
 const DAILY_WATER_LIMIT = 1;
 
@@ -708,6 +710,11 @@ let currentTrackUser = "";
 
 let cachedIdToken = null;
 let tokenExpiresAt = 0;
+let syncErrorText = "";
+
+function day28Timestamp() {
+  return Date.now() - (START_AT_DAY - 1) * DAY_MS;
+}
 
 async function getAnonIdToken() {
   const now = Date.now();
@@ -724,7 +731,7 @@ async function getAnonIdToken() {
   );
   const data = await res.json();
   if (!res.ok || !data.idToken) {
-    throw new Error("Anonim auth başarısız");
+    throw new Error(data?.error?.message || "ANON_AUTH_FAILED");
   }
   cachedIdToken = data.idToken;
   tokenExpiresAt = now + (Number(data.expiresIn || 3600) * 1000);
@@ -748,9 +755,9 @@ const PEONY_STAGES = [
 ];
 
 const state = {
-  userName: "Aleyna",
-  pendingName: "Aleyna",
-  roomCode: "ÇİÇEK-2026",
+  userName: localStorage.getItem("flower_user_name") || "Aleyna",
+  pendingName: localStorage.getItem("flower_user_name") || "Aleyna",
+  roomCode: (localStorage.getItem("flower_room_code") || "ÇİÇEK-2026").toUpperCase(),
   firstWateredAt: null,
   lastResetAt: 0,
   waterLogs: [],
@@ -926,15 +933,15 @@ function getDailyWateringStatus() {
     statusType = "ok";
   }
 
-  let currentDay = 0;
-  if (state.firstWateredAt) {
-    const diffDays = Math.floor((Date.now() - state.firstWateredAt) / (24 * 60 * 60 * 1000)) + 1;
-    currentDay = Math.min(FULL_BLOOM_DAYS, Math.max(1, diffDays));
+  if (syncErrorText) {
+    message = `${message} · ⚠️ ${syncErrorText}`;
+    statusType = "warning";
   }
 
-  const dayText = state.firstWateredAt
-    ? `${currentDay} / ${FULL_BLOOM_DAYS} Gün`
-    : `0 / ${FULL_BLOOM_DAYS} Gün`;
+  const baseTs = state.firstWateredAt || day28Timestamp();
+  const diffDays = Math.floor((Date.now() - baseTs) / DAY_MS) + 1;
+  const currentDay = Math.min(FULL_BLOOM_DAYS, Math.max(START_AT_DAY, diffDays));
+  const dayText = `${currentDay} / ${FULL_BLOOM_DAYS} Gün`;
 
   return { aleynaWatered, emreWatered, message, statusType, currentDay, dayText };
 }
@@ -954,12 +961,19 @@ function checkAndSendDailyReminder() {
 }
 
 function loadLocal() {
+  state.firstWateredAt = day28Timestamp();
+  state.lastResetAt = 0;
+  state.lastWateredAt = null;
+  state.waterLogs = [];
   try {
     const raw = localStorage.getItem(storageKey());
     if (!raw) return;
     const data = JSON.parse(raw);
     if (typeof data.lastResetAt === "number") state.lastResetAt = data.lastResetAt;
-    if (typeof data.firstWateredAt === "number") state.firstWateredAt = data.firstWateredAt;
+    if (typeof data.firstWateredAt === "number") {
+      const days = Math.floor((Date.now() - data.firstWateredAt) / DAY_MS) + 1;
+      state.firstWateredAt = days >= START_AT_DAY ? data.firstWateredAt : day28Timestamp();
+    }
     if (typeof data.lastWateredAt === "number") state.lastWateredAt = data.lastWateredAt;
     state.waterLogs = pruneExpiredLogs(data.waterLogs || []);
   } catch (e) {}
@@ -977,36 +991,24 @@ function saveLocal() {
 }
 
 function computeGrowthProgress() {
-  const elapsedDays = state.firstWateredAt
-    ? Math.max(0, (Date.now() - state.firstWateredAt) / (24 * 60 * 60 * 1000))
-    : 0;
+  const baseTs = state.firstWateredAt || day28Timestamp();
+  const elapsedDays = Math.max(START_AT_DAY - 1, (Date.now() - baseTs) / DAY_MS);
 
   const waterCount = pruneExpiredLogs(state.waterLogs).filter(
     (item) => item.type === "water" || (!item.type && item.text && item.text.includes("Çiçeği Suladı"))
   ).length;
 
   const careDays = waterCount * WATER_BONUS_DAYS;
-  const effectiveDays = state.firstWateredAt
-    ? Math.min(FULL_BLOOM_DAYS, elapsedDays + careDays)
-    : 0;
+  const effectiveDays = Math.min(FULL_BLOOM_DAYS, elapsedDays + careDays);
 
   const ratio = Math.max(0, Math.min(1, effectiveDays / FULL_BLOOM_DAYS));
   const percent = Math.round(ratio * 100);
 
   const stepIdx = Math.min(PEONY_STAGES.length - 1, Math.floor(ratio * PEONY_STAGES.length));
   const stageObj = PEONY_STAGES[stepIdx] || PEONY_STAGES[0];
+  const currentDay = Math.min(FULL_BLOOM_DAYS, Math.max(START_AT_DAY, Math.floor(elapsedDays) + 1));
 
-  const currentDay = state.firstWateredAt
-    ? Math.min(FULL_BLOOM_DAYS, Math.floor(elapsedDays) + 1)
-    : 0;
-
-  return {
-    currentDay,
-    ratio,
-    percent,
-    stepIdx,
-    stageObj
-  };
+  return { currentDay, ratio, percent, stepIdx, stageObj };
 }
 
 function renderGarden() {
@@ -1028,14 +1030,10 @@ function renderGarden() {
   const imgEl = document.getElementById("peonyImg");
 
   titleEl.textContent = g.stageObj.title;
-  descEl.textContent = state.firstWateredAt
-    ? g.stageObj.desc
-    : "İlk sulama yapıldığı an 90 günlük büyüme sayacı başlayacak.";
+  descEl.textContent = g.stageObj.desc;
 
   barEl.style.width = `${g.percent}%`;
-  labelEl.textContent = state.firstWateredAt
-    ? `${g.currentDay}. Gün / ${FULL_BLOOM_DAYS} Gün · Büyüme %${g.percent}`
-    : `0 / ${FULL_BLOOM_DAYS} Gün · İlk sulama bekleniyor`;
+  labelEl.textContent = `${g.currentDay}. Gün / ${FULL_BLOOM_DAYS} Gün · Büyüme %${g.percent}`;
 
   const targetSrc = `${RAW_BASE_URL}/${g.stageObj.file}`;
   if (imgEl.getAttribute("src") !== targetSrc) {
@@ -1109,7 +1107,7 @@ async function pushFlowerStateToFirebase(newLogItem = null) {
   const statusInfo = getDailyWateringStatus();
 
   try {
-    await fetch(await dbUrl(`/rooms/${room}/flower/meta`), {
+    const metaRes = await fetch(await dbUrl(`/rooms/${room}/flower/meta`), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1125,15 +1123,21 @@ async function pushFlowerStateToFirebase(newLogItem = null) {
         updatedAt: Date.now()
       })
     });
+    if (!metaRes.ok) throw new Error(`META_${metaRes.status}`);
 
     if (newLogItem) {
-      await fetch(await dbUrl(`/rooms/${room}/flower/logs/${encodeURIComponent(newLogItem.id)}`), {
+      const logRes = await fetch(await dbUrl(`/rooms/${room}/flower/logs/${encodeURIComponent(newLogItem.id)}`), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(newLogItem)
       });
+      if (!logRes.ok) throw new Error(`LOG_${logRes.status}`);
     }
-  } catch (e) {}
+    syncErrorText = "";
+  } catch (e) {
+    syncErrorText = e?.message || "SYNC_ERR";
+    renderGarden();
+  }
 }
 
 async function pollFlowerFirebase() {
@@ -1142,33 +1146,27 @@ async function pollFlowerFirebase() {
 
   try {
     const res = await fetch(await dbUrl(`/rooms/${room}/flower`));
-    if (!res.ok) return;
+    if (!res.ok) throw new Error(`READ_${res.status}`);
     const data = await res.json();
+    syncErrorText = "";
 
-    if (!data) {
-      if (state.firstWateredAt) pushFlowerStateToFirebase(null);
-      return;
-    }
-
-    if (data.meta) {
+    if (!data || !data.meta || typeof data.meta.firstWateredAt !== "number") {
+      state.firstWateredAt = day28Timestamp();
+      saveLocal();
+      await pushFlowerStateToFirebase(null);
+    } else {
       if (typeof data.meta.lastResetAt === "number" && data.meta.lastResetAt > (state.lastResetAt || 0)) {
         state.lastResetAt = data.meta.lastResetAt;
-        state.firstWateredAt = typeof data.meta.firstWateredAt === "number" ? data.meta.firstWateredAt : null;
-        state.lastWateredAt = null;
         state.waterLogs = [];
-      } else {
-        if (typeof data.meta.firstWateredAt === "number") {
-          if (!state.firstWateredAt || data.meta.firstWateredAt < state.firstWateredAt) {
-            state.firstWateredAt = data.meta.firstWateredAt;
-          }
-        }
-        if (typeof data.meta.lastWateredAt === "number") {
-          state.lastWateredAt = Math.max(state.lastWateredAt || 0, data.meta.lastWateredAt);
-        }
+      }
+      const cloudDays = Math.floor((Date.now() - data.meta.firstWateredAt) / DAY_MS) + 1;
+      state.firstWateredAt = cloudDays >= START_AT_DAY ? data.meta.firstWateredAt : day28Timestamp();
+      if (typeof data.meta.lastWateredAt === "number") {
+        state.lastWateredAt = Math.max(state.lastWateredAt || 0, data.meta.lastWateredAt);
       }
     }
 
-    if (data.logs && typeof data.logs === "object") {
+    if (data && data.logs && typeof data.logs === "object") {
       const now = Date.now();
       const minTs = state.lastResetAt || 0;
       const cloudMap = new Map();
@@ -1190,24 +1188,22 @@ async function pollFlowerFirebase() {
       });
 
       state.waterLogs = pruneExpiredLogs(Array.from(cloudMap.values()));
-    } else if (!minTsCheckEmpty(data.logs)) {
-      state.waterLogs = pruneExpiredLogs(state.waterLogs);
     } else {
-      state.waterLogs = [];
+      state.waterLogs = pruneExpiredLogs(state.waterLogs);
     }
 
+    saveLocal();
     renderGarden();
     renderLogs();
-  } catch (e) {}
-}
-
-function minTsCheckEmpty(logsObj) {
-  return !logsObj || Object.keys(logsObj).length === 0;
+  } catch (e) {
+    syncErrorText = e?.message || "READ_ERR";
+    renderGarden();
+  }
 }
 
 document.getElementById("peonyImg").addEventListener("error", () => {
-  const descEl = document.getElementById("stageDesc");
-  descEl.textContent = "Görsel yüklenemedi; dosya adı büyük/küçük harf veya GitHub raw erişimi kontrol ediliyor.";
+  document.getElementById("stageDesc").textContent =
+    "Görsel yüklenemedi; dosya adı büyük/küçük harf veya GitHub raw erişimi kontrol ediliyor.";
 });
 
 document.getElementById("waterBtn").onclick = async () => {
@@ -1220,16 +1216,15 @@ document.getElementById("waterBtn").onclick = async () => {
 
   const now = Date.now();
   if (!state.firstWateredAt) {
-    state.firstWateredAt = now;
+    state.firstWateredAt = day28Timestamp();
   }
   state.lastWateredAt = now;
 
-  const timeStr = formatTimeHHMM(now);
   const logItem = {
     id: `w_${now}_${Math.random().toString(36).slice(2, 7)}`,
     type: "water",
     by: actor,
-    text: `💧 ${actor} Bugün ${timeStr} Çiçeği Suladı (+0.5 gün)`,
+    text: `💧 ${actor} Bugün ${formatTimeHHMM(now)} Çiçeği Suladı (+0.5 gün)`,
     createdAt: now,
     expiresAt: now + THREE_DAYS_MS
   };
@@ -1250,13 +1245,11 @@ document.getElementById("sendFlowerNoteBtn").onclick = async () => {
 
   const actor = state.userName;
   const now = Date.now();
-
-  const timeStr = formatTimeHHMM(now);
   const noteItem = {
     id: `n_${now}_${Math.random().toString(36).slice(2, 7)}`,
     type: "note",
     by: actor,
-    text: `🌸 ${actor} (${timeStr}): “${txt}”`,
+    text: `🌸 ${actor} (${formatTimeHHMM(now)}): “${txt}”`,
     createdAt: now,
     expiresAt: now + THREE_DAYS_MS
   };
@@ -1303,6 +1296,8 @@ document.getElementById("saveRoomBtn").onclick = () => {
   const r = document.getElementById("roomInput").value.trim().toUpperCase();
   state.userName = state.pendingName === "Emre" ? "Emre" : "Aleyna";
   if (r) state.roomCode = r;
+  localStorage.setItem("flower_user_name", state.userName);
+  localStorage.setItem("flower_room_code", state.roomCode);
 
   applyThemeForUser(state.userName);
   playUserMusic(state.userName, true);
